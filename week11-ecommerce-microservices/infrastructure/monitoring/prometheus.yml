@@ -1,0 +1,25 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'spring-boot-apps'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets:
+          - 'product-service:8081'
+          - 'order-service:8082'
+          - 'payment-service:8083'
+          - 'user-service:8084'
+          - 'inventory-service:8085'
+          - 'notification-service:8086'
+          - 'api-gateway:8080'
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: '([^:]+):.*'
+        target_label: service
+        replacement: '$1'
+
+  - job_name: 'kafka'
+    static_configs:
+      - targets: ['kafka:9101']

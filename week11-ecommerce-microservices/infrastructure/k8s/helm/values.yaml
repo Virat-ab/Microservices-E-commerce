@@ -1,0 +1,71 @@
+global:
+  imageRegistry: ""
+  imagePullPolicy: IfNotPresent
+  namespace: ecommerce
+
+services:
+  productService:
+    image: ecommerce/product-service
+    tag: "1.0.0"
+    replicas: 3
+    port: 8081
+    resources:
+      requests:
+        memory: "512Mi"
+        cpu: "250m"
+      limits:
+        memory: "1Gi"
+        cpu: "500m"
+
+  orderService:
+    image: ecommerce/order-service
+    tag: "1.0.0"
+    replicas: 2
+    port: 8082
+
+  paymentService:
+    image: ecommerce/payment-service
+    tag: "1.0.0"
+    replicas: 2
+    port: 8083
+
+  userService:
+    image: ecommerce/user-service
+    tag: "1.0.0"
+    replicas: 2
+    port: 8084
+
+  inventoryService:
+    image: ecommerce/inventory-service
+    tag: "1.0.0"
+    replicas: 2
+    port: 8085
+
+  notificationService:
+    image: ecommerce/notification-service
+    tag: "1.0.0"
+    replicas: 1
+    port: 8086
+
+kafka:
+  enabled: true
+  replicaCount: 3
+  persistence:
+    size: 10Gi
+
+postgresql:
+  enabled: true
+  auth:
+    postgresPassword: secretpassword
+
+redis:
+  enabled: true
+  auth:
+    password: redispassword
+
+monitoring:
+  prometheus:
+    enabled: true
+  grafana:
+    enabled: true
+    adminPassword: admin

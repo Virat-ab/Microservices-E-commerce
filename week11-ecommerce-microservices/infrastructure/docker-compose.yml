@@ -1,0 +1,360 @@
+version: '3.8'
+
+services:
+  # ── Databases ────────────────────────────────────────────────────────────────
+  postgres-product:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: productdb
+      POSTGRES_USER: productuser
+      POSTGRES_PASSWORD: productpass
+    ports: ["5432:5432"]
+    volumes: [postgres-product-data:/var/lib/postgresql/data]
+    networks: [ecommerce-network]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U productuser -d productdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-order:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: orderdb
+      POSTGRES_USER: orderuser
+      POSTGRES_PASSWORD: orderpass
+    ports: ["5433:5432"]
+    volumes: [postgres-order-data:/var/lib/postgresql/data]
+    networks: [ecommerce-network]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderuser -d orderdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-payment:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: paymentdb
+      POSTGRES_USER: paymentuser
+      POSTGRES_PASSWORD: paymentpass
+    ports: ["5434:5432"]
+    volumes: [postgres-payment-data:/var/lib/postgresql/data]
+    networks: [ecommerce-network]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paymentuser -d paymentdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-user:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: userdb
+      POSTGRES_USER: useruser
+      POSTGRES_PASSWORD: userpass
+    ports: ["5436:5432"]
+    volumes: [postgres-user-data:/var/lib/postgresql/data]
+    networks: [ecommerce-network]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U useruser -d userdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-inventory:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: inventorydb
+      POSTGRES_USER: invuser
+      POSTGRES_PASSWORD: invpass
+    ports: ["5435:5432"]
+    volumes: [postgres-inventory-data:/var/lib/postgresql/data]
+    networks: [ecommerce-network]
+
+  # ── Caching ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    ports: ["6379:6379"]
+    volumes: [redis-data:/data]
+    networks: [ecommerce-network]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Kafka ─────────────────────────────────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports: ["2181:2181"]
+    volumes: [zookeeper-data:/var/lib/zookeeper/data]
+    networks: [ecommerce-network]
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    depends_on:
+      zookeeper:
+        condition: service_started
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 168
+    ports: ["9092:9092"]
+    volumes: [kafka-data:/var/lib/kafka/data]
+    networks: [ecommerce-network]
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    depends_on: [kafka]
+    ports: ["8090:8080"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+    networks: [ecommerce-network]
+
+  # ── Platform Services ─────────────────────────────────────────────────────────
+  eureka-server:
+    build:
+      context: ../service-discovery
+      dockerfile: Dockerfile
+    ports: ["8761:8761"]
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    networks: [ecommerce-network]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8761/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  config-server:
+    build:
+      context: ../config-server
+      dockerfile: Dockerfile
+    ports: ["8888:8888"]
+    environment:
+      EUREKA_SERVER: http://eureka:eureka-secret@eureka-server:8761/eureka/
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    networks: [ecommerce-network]
+
+  api-gateway:
+    build:
+      context: ../api-gateway
+      dockerfile: Dockerfile
+    ports: ["8080:8080"]
+    environment:
+      EUREKA_SERVER: http://eureka:eureka-secret@eureka-server:8761/eureka/
+      REDIS_HOST: redis
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [ecommerce-network]
+
+  # ── Business Services ─────────────────────────────────────────────────────────
+  product-service:
+    build:
+      context: ../product-service
+      dockerfile: Dockerfile
+    ports: ["8081:8081"]
+    environment:
+      DB_HOST: postgres-product
+      DB_USER: productuser
+      DB_PASSWORD: productpass
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EUREKA_SERVER: http://eureka:eureka-secret@eureka-server:8761/eureka/
+    depends_on:
+      postgres-product:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks: [ecommerce-network]
+
+  order-service:
+    build:
+      context: ../order-service
+      dockerfile: Dockerfile
+    ports: ["8082:8082"]
+    environment:
+      DB_HOST: postgres-order
+      DB_USER: orderuser
+      DB_PASSWORD: orderpass
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EUREKA_SERVER: http://eureka:eureka-secret@eureka-server:8761/eureka/
+    depends_on:
+      postgres-order:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks: [ecommerce-network]
+
+  payment-service:
+    build:
+      context: ../payment-service
+      dockerfile: Dockerfile
+    ports: ["8083:8083"]
+    environment:
+      DB_HOST: postgres-payment
+      DB_USER: paymentuser
+      DB_PASSWORD: paymentpass
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EUREKA_SERVER: http://eureka:eureka-secret@eureka-server:8761/eureka/
+    depends_on:
+      postgres-payment:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks: [ecommerce-network]
+
+  user-service:
+    build:
+      context: ../user-service
+      dockerfile: Dockerfile
+    ports: ["8084:8084"]
+    environment:
+      DB_HOST: postgres-user
+      DB_USER: useruser
+      DB_PASSWORD: userpass
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EUREKA_SERVER: http://eureka:eureka-secret@eureka-server:8761/eureka/
+      JWT_SECRET: MyVerySecretJWTKey32CharactersLong
+    depends_on:
+      postgres-user:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks: [ecommerce-network]
+
+  inventory-service:
+    build:
+      context: ../inventory-service
+      dockerfile: Dockerfile
+    ports: ["8085:8085"]
+    environment:
+      DB_HOST: postgres-inventory
+      DB_USER: invuser
+      DB_PASSWORD: invpass
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EUREKA_SERVER: http://eureka:eureka-secret@eureka-server:8761/eureka/
+    depends_on:
+      postgres-inventory:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks: [ecommerce-network]
+
+  notification-service:
+    build:
+      context: ../notification-service
+      dockerfile: Dockerfile
+    ports: ["8086:8086"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EUREKA_SERVER: http://eureka:eureka-secret@eureka-server:8761/eureka/
+    depends_on:
+      kafka:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks: [ecommerce-network]
+
+  # ── Monitoring ────────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    ports: ["9090:9090"]
+    networks: [ecommerce-network]
+
+  grafana:
+    image: grafana/grafana:latest
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana-dashboards:/etc/grafana/provisioning/dashboards
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_INSTALL_PLUGINS: grafana-clock-panel
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+    networks: [ecommerce-network]
+
+  zipkin:
+    image: openzipkin/zipkin:latest
+    ports: ["9411:9411"]
+    networks: [ecommerce-network]
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports: ["9200:9200"]
+    volumes: [elasticsearch-data:/usr/share/elasticsearch/data]
+    networks: [ecommerce-network]
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports: ["5601:5601"]
+    depends_on: [elasticsearch]
+    networks: [ecommerce-network]
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.11.0
+    volumes:
+      - ./monitoring/logstash.conf:/usr/share/logstash/pipeline/logstash.conf
+    depends_on: [elasticsearch]
+    networks: [ecommerce-network]
+
+networks:
+  ecommerce-network:
+    driver: bridge
+
+volumes:
+  postgres-product-data:
+  postgres-order-data:
+  postgres-payment-data:
+  postgres-user-data:
+  postgres-inventory-data:
+  redis-data:
+  kafka-data:
+  zookeeper-data:
+  prometheus-data:
+  grafana-data:
+  elasticsearch-data:

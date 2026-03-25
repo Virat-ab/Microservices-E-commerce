@@ -1,0 +1,117 @@
+openapi: "3.0.3"
+info:
+  title: Product Service API
+  description: E-commerce product catalogue management
+  version: "1.0.0"
+  contact:
+    name: Engineering Team
+    email: engineering@ecommerce.com
+
+servers:
+  - url: http://localhost:8081
+    description: Local development
+  - url: http://localhost:8080/api
+    description: Via API Gateway
+
+paths:
+  /products:
+    get:
+      summary: Search and list products
+      tags: [Products]
+      parameters:
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: minPrice
+          in: query
+          schema: { type: number }
+        - name: maxPrice
+          in: query
+          schema: { type: number }
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: Paginated list of products
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPage'
+    post:
+      summary: Create a new product
+      tags: [Products]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductRequest'
+      responses:
+        '201':
+          description: Product created
+
+  /products/{id}:
+    get:
+      summary: Get product by ID
+      tags: [Products]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Product details
+        '404':
+          description: Product not found
+
+components:
+  schemas:
+    Product:
+      type: object
+      properties:
+        id:             { type: string, format: uuid }
+        name:           { type: string }
+        description:    { type: string }
+        price:          { type: number }
+        sku:            { type: string }
+        category:       { type: string }
+        brand:          { type: string }
+        imageUrl:       { type: string }
+        stockQuantity:  { type: integer }
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE, OUT_OF_STOCK, DISCONTINUED]
+    CreateProductRequest:
+      type: object
+      required: [name, price, sku, category]
+      properties:
+        name:     { type: string, minLength: 1, maxLength: 255 }
+        price:    { type: number, minimum: 0 }
+        sku:      { type: string }
+        category: { type: string }
+        description: { type: string }
+        brand:    { type: string }
+        imageUrl: { type: string }
+    ProductPage:
+      type: object
+      properties:
+        content:          { type: array, items: { $ref: '#/components/schemas/Product' } }
+        totalElements:    { type: integer }
+        totalPages:       { type: integer }
+        size:             { type: integer }
+        number:           { type: integer }
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

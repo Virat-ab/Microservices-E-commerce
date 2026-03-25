@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OrderCreated",
+  "type": "object",
+  "required": ["eventId", "eventType", "timestamp", "orderId", "customerId", "totalAmount", "items"],
+  "properties": {
+    "eventId":    { "type": "string", "format": "uuid" },
+    "eventType":  { "type": "string", "const": "OrderCreated" },
+    "timestamp":  { "type": "string", "format": "date-time" },
+    "aggregateId":{ "type": "string" },
+    "orderId":    { "type": "string", "format": "uuid" },
+    "customerId": { "type": "string", "format": "uuid" },
+    "totalAmount":{ "type": "number", "minimum": 0 },
+    "shippingAddress": { "type": "string" },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["productId", "quantity", "unitPrice"],
+        "properties": {
+          "productId":   { "type": "string", "format": "uuid" },
+          "productName": { "type": "string" },
+          "quantity":    { "type": "integer", "minimum": 1 },
+          "unitPrice":   { "type": "number", "minimum": 0 },
+          "totalPrice":  { "type": "number", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

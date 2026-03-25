@@ -1,0 +1,5 @@
+package com.ecommerce.order.model;
+public enum OrderStatus {
+    PENDING, INVENTORY_RESERVED, PAYMENT_PROCESSING,
+    PAYMENT_COMPLETED, CONFIRMED, SHIPPED, DELIVERED, CANCELLED, REFUNDED
+}
